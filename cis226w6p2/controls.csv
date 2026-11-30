@@ -1,0 +1,6 @@
+control_id,framework,title,criticality,owner
+AC-01,NIST 800-53,Access Control Policy,High,IAM
+AC-02,NIST 800-53,Account Management,Critical,IAM
+AU-06,NIST 800-53,Audit Review,High,SecOps
+CM-02,NIST 800-53,Baseline Config,Medium,Infra
+PE-03,NIST 800-53,Physical Access,Low,Facilities

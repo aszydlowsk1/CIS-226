@@ -1,0 +1,4 @@
+control_id,status,evidence_ref,last_tested,notes
+AC-01,Pass,DOC-01,2026-10-01,OK
+AC-02,Fail,LOG-99,2026-11-01,=cmd|/C calc!A0 Missing MFA
+AU-06,Partial,SIEM-2,2026-11-10,Missing cloud logs
