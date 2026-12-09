@@ -1,0 +1,225 @@
+SECTION 1: PROMPTS
+
+Prompt 1 (sent to Gemini):
+"Students will develop a Python static-analysis script that reviews instructor-provided Python source files for selected insecure coding patterns."
+
+Prompt 2 (sent to ChatGPT):
+I pasted Gemini's complete response, then pasted the grading rubric (Prompt, Generate, Understand, Test and Verify, Security Functions, Critical Thinking), and asked ChatGPT to use the rubric to give me just a better script that improves on Gemini's.
+
+Prompt 3 (sent to Claude):
+I sent the assignment question, the rubric, and ChatGPT's final script. I asked Claude to run and test the script, verify it, and write the full report in plain text, with the code in a separate .py file and a short final report at the end.
+
+AI workflow: Gemini wrote the first draft, ChatGPT improved it, and Claude tested it, found a flaw, fixed it, and wrote this report.
+
+=====================================================
+SECTION 2: GENERATE (CODE)
+
+The assignment asks for a Python script that statically analyzes instructor-provided Python files for selected insecure coding patterns. "Static" means the script reads the code without running it.
+
+ChatGPT's script, security_scanner.py, solves the problem completely:
+
+It scans a single .py file or a whole directory (recursively).
+It checks for 7 insecure patterns (rule IDs SEC-001 to SEC-007).
+It prints each finding with file, line number, rule ID, severity, and message.
+It has a built-in test mode (--test) with 14 test cases.
+It returns exit code 1 when findings exist and 0 when clean, so it can be used in automated pipelines.
+
+How to run it:
+python security_scanner.py file.py
+python security_scanner.py directory/
+python security_scanner.py --test
+
+My improved version, security_scanner_improved.py, is described in Section 7.
+
+=====================================================
+SECTION 3: UNDERSTAND
+
+3.1 LIBRARIES AND THEIR MAIN OPERATIONS
+
+ast (Abstract Syntax Tree)
+Parses Python source text into a tree of nodes that represent the code's structure, so the script can inspect code without executing it.
+
+ast.parse(source): converts source text into a tree
+ast.NodeVisitor: base class that walks the tree and calls a method named visit_<NodeType> for each node type
+generic_visit(node): continues the walk into child nodes (without it, the scanner would stop at the first match)
+Node types used: Call (a function call), Attribute (like pickle.loads), Name (a plain identifier like eval), Constant (a literal value like a string or True), Assign (x = 5), AnnAssign (x: str = "a"), Import and ImportFrom
+
+sys
+Gives access to command-line arguments and program exit.
+
+sys.argv: the list of arguments typed on the command line
+sys.exit(code): ends the program with an exit code (0 means success, 1 means problems or errors)
+
+pathlib (Path)
+Object-oriented file and folder handling.
+
+Path(x): builds a path object
+read_text(encoding="utf-8"): reads a whole file as text
+is_file() and is_dir(): checks what the target is
+rglob("*.py"): recursively finds every .py file in a directory
+
+re
+Imported in the original script, but never used. It does nothing in the code. I removed it in the improved version.
+
+3.2 BLOCK-BY-BLOCK EXPLANATION
+
+Imports (top of file)
+Loads ast, sys, re, and Path.
+
+class SecurityScanner(ast.NodeVisitor)
+The main engine. It inherits from NodeVisitor, so it can walk a code tree.
+
+SECRET_KEYWORDS
+A tuple of words (password, passwd, secret, api_key, apikey, token, credential, private_key). If a variable name contains one of these and is assigned a non-empty string, it is flagged as a possible hardcoded secret.
+
+init(self, filename)
+Stores the file name and creates an empty list, issues, to collect findings.
+
+report(self, node, rule_id, message, severity="HIGH")
+Adds one finding to the list. It records the file, the line number (node.lineno), the rule ID, the severity, and the message. Severity defaults to HIGH.
+
+visit_Call(self, node)
+Runs on every function call in the scanned code. It contains four rules:
+
+SEC-001: If the call is a plain name eval or exec, flag it. These run arbitrary code.
+SEC-002: If the call is run, call, Popen, check_call, or check_output and has a keyword shell=True, flag it. This can allow command injection.
+SEC-003: If the call is pickle.load or pickle.loads, flag it. Unpickling untrusted data can execute code.
+SEC-004: If the call is yaml.load and does not specify yaml.SafeLoader or yaml.CSafeLoader as the Loader, flag it. Unsafe YAML loading can create arbitrary objects.
+It ends with generic_visit so nested calls are also checked.
+
+visit_Assign(self, node)
+SEC-005, for normal assignments like password = "admin123". It checks three things: the value is a string constant, the variable name contains a secret keyword, and the string is not empty. If all three are true, it flags a hardcoded secret.
+
+visit_AnnAssign(self, node)
+The same SEC-005 check for annotated assignments like api_key: str = "ABC123". Python treats annotated assignments as a different node type, so this needs its own method.
+
+visit_Compare(self, node) (original script only)
+Meant to implement SEC-006 (weak hashes MD5 and SHA-1). It only looks inside comparison expressions (==), and only when the hashlib call is written in one exact shape. In practice it almost never triggers. See Section 6 and Section 7.
+
+visit_Import(self, node) and visit_ImportFrom(self, node)
+SEC-007: flag "import telnetlib" and "from telnetlib import ...". Telnet sends data, including passwords, without encryption.
+
+scan_file(filepath)
+Reads a file, parses it, runs the scanner, and returns the findings. If the file has a syntax error or cannot be read, it returns a single SEC-000 ERROR entry instead of crashing.
+
+scan_directory(directory)
+Uses rglob to find every .py file under a folder and scans each one.
+
+print_results(issues)
+Prints each finding in the format file:line [rule] [severity] message, then the total. If there are none, it prints "No security issues detected."
+
+run_tests()
+Contains the built-in test cases. Each case is a small piece of code plus the set of rule IDs expected to be detected. It parses each snippet, runs the scanner, compares detected rules to expected rules, prints PASS or FAIL, and returns True only if everything passed.
+
+Main block (if name == "main")
+Reads the command line. With no arguments it prints usage. With --test it runs the tests. Otherwise it checks whether the target is a file or directory, scans it, prints the results, and exits with code 1 if anything was found.
+
+=====================================================
+SECTION 4: TEST AND VERIFY
+
+Environment: Python 3.12.3.
+
+4.1 TEST CASES (built into the script with --test)
+
+Original script, 14 test cases, result 14/14 PASS:
+
+eval(user_input): expect SEC-001
+exec(user_code): expect SEC-001
+subprocess.run(command, shell=True): expect SEC-002
+pickle.loads(data): expect SEC-003
+yaml.load(data): expect SEC-004
+password = 'admin123': expect SEC-005
+api_key: str = 'ABC123': expect SEC-005
+hashlib.md5(data): expected NOTHING (see warning below)
+import telnetlib: expect SEC-007
+eval, password, and shell=True combined: expect SEC-001, SEC-002, SEC-005
+yaml.safe_load(data): expect nothing (safe code)
+pickle.dumps(data): expect nothing (safe code)
+password = '': expect nothing (empty string is not a secret)
+print('Hello World'): expect nothing
+
+Important finding: Test 8 passes only because the test was written to expect no detection. MD5 is a weak hash and should have been flagged. The test confirmed a bug instead of catching it. This is covered in Section 6.
+
+Improved script, 18 test cases, result 18/18 PASS. Changes to the tests: Test 8 now expects SEC-006. Added tests: sha1 with .hexdigest() (SEC-006), md5 inside a comparison (SEC-006), hashlib.new('md5') (SEC-006), and hashlib.sha256 as safe code (nothing).
+
+Edge cases tested on the improved script:
+
+Clean file (sha256, safe_load, shell=False): "No security issues detected," exit code 0
+Nonexistent file: "Error: Target 'nofile.py' does not exist," exit code 1
+File with a syntax error: reported as SEC-000 ERROR, no crash, exit code 1
+
+4.2 TRIANGULATION
+
+Test file (sample_vuln.py) was written with known insecure code on these lines:
+Line 5: import telnetlib
+Line 7: password = "admin123"
+Line 8: api_key: str = "ABC123"
+Line 11: eval(user_input)
+Line 12: subprocess.run(cmd, shell=True)
+Line 13: pickle.loads(data)
+Line 14: yaml.load(data)
+Line 15: hashlib.md5(data).hexdigest()
+Line 16: if hashlib.sha1(data).hexdigest() == "abc"
+
+Source 1: the script.
+Original script found 7 issues: lines 5, 7, 8, 11, 12, 13, 14. It MISSED lines 15 and 16 (MD5 and SHA-1). Improved script found 9 issues: lines 5, 7, 8, 11, 12, 13, 14, 15, 16.
+
+Source 2: traditional tool, Bandit (an industry-standard Python security scanner).
+Bandit flagged: line 5 telnet (B401), line 7 hardcoded password (B105), line 11 eval (B307), line 12 shell=True (B602), line 13 pickle (B301), line 14 yaml.load (B506), line 15 weak MD5 (B324), line 16 weak SHA-1 (B324). It also reported low-severity notices on the pickle and subprocess imports (B403, B404). It did not flag line 8, the annotated api_key assignment, which is a Bandit limitation.
+
+Source 3: another AI source, Claude, doing a manual line-by-line review of the same file. Claude's review found the same 9 insecure lines (5, 7, 8, 11, 12, 13, 14, 15, 16).
+
+Triangulation results:
+
+Lines 5, 7, 11, 12, 13, 14, 15, 16: all three sources agree they are insecure. Improved script matches 100%.
+Line 8: the script and the AI review flag it; Bandit does not (Bandit's limitation, not a script error).
+Original script matched on 7 of 9 lines and was caught missing the weak hash lines by Bandit and the manual review. After the fix, the improved script matches on 9 of 9.
+
+Aggregate comparison, number of insecure lines found: improved script 9, Claude manual review 9, Bandit 8 of the 9 (plus 2 low-severity import notices that are not code flaws).
+
+=====================================================
+SECTION 5: SECURITY FUNCTIONS
+
+The script is a defensive security tool. Its security functions are:
+
+SEC-001, Dangerous code execution: detects eval() and exec(), which can run attacker-controlled code.
+SEC-002, Command injection risk: detects subprocess calls with shell=True, which lets shell metacharacters in input run extra commands.
+SEC-003, Insecure deserialization: detects pickle.load and pickle.loads, which can execute code embedded in malicious data.
+SEC-004, Unsafe YAML loading: detects yaml.load without a safe loader, which can build arbitrary Python objects.
+SEC-005, Hardcoded secrets: detects passwords, API keys, tokens, and similar values written directly in source code, where they can leak through source control.
+SEC-006, Weak cryptography: detects MD5 and SHA-1, which are vulnerable to collision attacks and should not be used for security purposes. (Works only in the improved version.)
+SEC-007, Insecure protocol: detects telnetlib, which sends everything, including credentials, in clear text.
+SEC-000, Error reporting: reports unreadable files and syntax errors instead of silently skipping them.
+
+Built-in safety properties of the scanner itself:
+
+It never executes the code it scans (ast.parse only reads it), so scanning a malicious file cannot harm the analyst's machine.
+It ignores empty strings for secret detection to reduce false alarms.
+Each finding includes severity and a plain-language reason with a remediation hint.
+Exit codes make it usable in automated security gates (nonzero when findings exist).
+=====================================================
+SECTION 6: CRITICAL THINKING
+
+Step 1, Solve the problem: ChatGPT's script was generated and runs correctly. All of its own 14 tests passed.
+
+Step 2, Question the results: passing tests does not prove the script is right if the tests are wrong. I tested the script on a realistic file and compared it to Bandit, and found that the script did not report MD5 or SHA-1 usage at all.
+
+Root cause: SEC-006 was written inside visit_Compare, so it only ran on comparison expressions. Even then, the pattern it looked for (hashlib.md5(...) written directly on the left of a comparison) does not match real code like hashlib.md5(data).hexdigest() == x, where the left side is a .hexdigest() call, not a hashlib call. Result: the weak-hash rule effectively never fired. Test 8 hid the bug because it expected no detection.
+
+Step 3, Improve: in security_scanner_improved.py I:
+
+Moved SEC-006 into visit_Call so it catches hashlib.md5(...) and hashlib.sha1(...) anywhere (assignments, chained .hexdigest() calls, comparisons, arguments).
+Added detection of hashlib.new("md5") and hashlib.new("sha1").
+Removed the unused "import re" and the broken visit_Compare method.
+Added a WEAK_HASHES constant so the weak algorithms are defined in one place.
+Corrected Test 8 and added 4 new tests (14 tests became 18, all passing).
+Re-ran triangulation: findings went from 7 of 9 to 9 of 9.
+
+Remaining limitations (honest scope of a simple static scanner):
+
+It does not follow import aliases (import hashlib as h) or direct imports (from hashlib import md5, from subprocess import run).
+shell=True is only caught when written literally, not when it is a variable (shell=flag).
+Secrets are only caught in simple variable assignments, not dictionary entries or function arguments.
+Detection is name-based, so it can produce false positives (for example a variable named token_count assigned a string) and false negatives.
+It does not cover other risky patterns such as os.system, SQL string building, or requests with verify=False.
+Future improvements would add these rules and import tracking, and a JSON or CSV report output.
