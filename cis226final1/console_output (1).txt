@@ -1,0 +1,30 @@
+================================================================
+AUTOMATED FILE SCANNING AND REMEDIATION
+================================================================
+Directory        : /home/claude/work/Cybersecurity_Final/text_files
+Files discovered : 100
+Target indicator : malicious
+
+--- INVESTIGATION REPORT ---
+
+File Name      : document_073.txt
+Line Number    : 642
+Occurrences    : 1
+Original Line  : The security analyst recorded a malicious indicator in the routine assessment report.
+Corrected Line : The security analyst recorded a indicator in the routine assessment report.
+
+--- VERIFICATION RESCAN ---
+Files rescanned          : 100
+Occurrences still found  : 0
+Saved-content mismatches : 0
+Unrelated files changed  : 0
+
+--- REMEDIATION SUMMARY ---
+Files scanned       : 100
+Occurrences found   : 1
+Files modified      : 1
+Occurrences removed : 1
+
+--- FINAL STATUS ---
+[SUCCESS] 1 instance(s) of 'malicious' removed from 1 file(s).
+Verified: rescan found 0 remaining, saved files match the corrected text, and all other files are unchanged.
